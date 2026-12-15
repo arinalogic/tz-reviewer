@@ -1,0 +1,191 @@
+import json
+import time
+
+from fastapi import FastAPI, HTTPException, Query
+from pydantic import BaseModel
+
+from app.db import get_connection, init_db, now_utc_iso, write_audit
+
+
+MAX_TEXT_LENGTH = 20000
+MAX_TITLE_LENGTH = 200
+
+app = FastAPI()
+
+
+class DocumentCreate(BaseModel):
+    title: str
+    text: str
+
+
+@app.on_event("startup")
+def initialize_database():
+    # Инициализирует базу данных при запуске приложения.
+    init_db()
+
+
+@app.post("/documents")
+def create_document(document: DocumentCreate):
+    # Проверяет данные, создает документ и записывает результат в аудит.
+    started_at = time.perf_counter()
+    title = document.title.strip()
+    text = document.text.strip()
+    audit_input = json.dumps(
+        {
+            "title": title,
+            "text_length": len(text),
+            "text_preview": text[:200],
+        },
+        ensure_ascii=False,
+    )
+
+    validation_error = None
+    if not title:
+        validation_error = "EMPTY_TITLE"
+    elif not text:
+        validation_error = "EMPTY_TEXT"
+    elif len(title) > MAX_TITLE_LENGTH:
+        validation_error = "TITLE_TOO_LONG"
+    elif len(text) > MAX_TEXT_LENGTH:
+        validation_error = "TEXT_TOO_LONG"
+
+    if validation_error:
+        duration_ms = int((time.perf_counter() - started_at) * 1000)
+        write_audit(
+            action="create_document",
+            input=audit_input,
+            status="error",
+            error=validation_error,
+            duration_ms=duration_ms,
+        )
+        raise HTTPException(status_code=422, detail=validation_error)
+
+    connection = get_connection()
+    try:
+        with connection:
+            cursor = connection.execute(
+                """
+                INSERT INTO documents (created_at, title, text)
+                VALUES (?, ?, ?)
+                """,
+                (now_utc_iso(), title, text),
+            )
+            document_id = cursor.lastrowid
+    finally:
+        connection.close()
+
+    duration_ms = int((time.perf_counter() - started_at) * 1000)
+    write_audit(
+        action="create_document",
+        input=audit_input,
+        output=json.dumps({"document_id": document_id}),
+        status="ok",
+        duration_ms=duration_ms,
+    )
+    return {"status": "ok", "document_id": document_id}
+
+
+@app.get("/documents")
+def list_documents():
+    # Возвращает список документов без их полного текста.
+    connection = get_connection()
+    try:
+        rows = connection.execute(
+            """
+            SELECT id, title, created_at, LENGTH(text) AS text_length
+            FROM documents
+            ORDER BY created_at DESC, id DESC
+            """
+        ).fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        connection.close()
+
+
+@app.get("/reviews")
+def list_reviews():
+    # Возвращает список проверок вместе с названиями документов.
+    connection = get_connection()
+    try:
+        rows = connection.execute(
+            """
+            SELECT reviews.id, reviews.document_id,
+                   documents.title AS document_title, reviews.created_at,
+                   reviews.needs_review, reviews.error
+            FROM reviews
+            JOIN documents ON documents.id = reviews.document_id
+            ORDER BY reviews.created_at DESC, reviews.id DESC
+            """
+        ).fetchall()
+        return [
+            {
+                "id": row["id"],
+                "document_id": row["document_id"],
+                "document_title": row["document_title"],
+                "created_at": row["created_at"],
+                "needs_review": bool(row["needs_review"]),
+                "error": row["error"],
+            }
+            for row in rows
+        ]
+    finally:
+        connection.close()
+
+
+@app.get("/reviews/{review_id}")
+def get_review(review_id: int):
+    # Возвращает подробности одной проверки или ошибку, если ее нет.
+    connection = get_connection()
+    try:
+        row = connection.execute(
+            """
+            SELECT reviews.id, reviews.document_id,
+                   documents.title AS document_title,
+                   documents.text AS document_text, reviews.created_at,
+                   reviews.needs_review, reviews.error, reviews.review_json
+            FROM reviews
+            JOIN documents ON documents.id = reviews.document_id
+            WHERE reviews.id = ?
+            """,
+            (review_id,),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Review not found")
+
+        review_json = row["review_json"]
+        try:
+            parsed_review = json.loads(review_json)
+        except json.JSONDecodeError:
+            parsed_review = review_json
+
+        return {
+            "id": row["id"],
+            "document_id": row["document_id"],
+            "document_title": row["document_title"],
+            "document_text": row["document_text"],
+            "created_at": row["created_at"],
+            "needs_review": bool(row["needs_review"]),
+            "error": row["error"],
+            "review_json": parsed_review,
+        }
+    finally:
+        connection.close()
+
+
+@app.get("/audit_runs")
+def list_audit_runs(limit: int = Query(default=100, ge=1, le=500)):
+    # Возвращает последние записи аудита с ограничением количества.
+    connection = get_connection()
+    try:
+        rows = connection.execute(
+            """
+            SELECT id, created_at, action, input, output, status, error, duration_ms
+            FROM audit_runs
+            ORDER BY created_at DESC, id DESC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        connection.close()
