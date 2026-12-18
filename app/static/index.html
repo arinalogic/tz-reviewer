@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ИИ-рецензент ТЗ</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="page">
+    <header class="page-header">
+      <h1>ИИ-рецензент ТЗ</h1>
+    </header>
+
+    <div id="message-bar" class="message-bar" role="status" aria-live="polite" hidden></div>
+
+    <nav class="tabs" aria-label="Основная навигация">
+      <button class="tab-button active" type="button" data-tab="documents">Документы</button>
+      <button class="tab-button" type="button" data-tab="reviews">
+        Рецензии <span id="review-counter" class="counter" hidden>0</span>
+      </button>
+      <button class="tab-button" type="button" data-tab="review-detail">Просмотр рецензии</button>
+      <button class="tab-button" type="button" data-tab="audit">Аудит</button>
+    </nav>
+
+    <main>
+      <section id="tab-documents" class="tab-panel active" aria-labelledby="documents-heading">
+        <div class="section-heading">
+          <h2 id="documents-heading">Документы</h2>
+          <button id="refresh-documents" class="button secondary" type="button">Обновить</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>ID</th><th>Название</th><th>Дата создания</th><th>Длина текста</th><th>Действие</th></tr>
+            </thead>
+            <tbody id="documents-body"></tbody>
+          </table>
+        </div>
+        <p id="documents-empty" class="empty-state" hidden>Документов пока нет</p>
+
+        <form id="document-form" class="form-card">
+          <h3>Добавить документ</h3>
+          <label for="document-title">Название</label>
+          <input id="document-title" name="title" type="text" maxlength="200" required>
+          <label for="document-text">Текст документа</label>
+          <textarea id="document-text" name="text" maxlength="20000" rows="9" required></textarea>
+          <div class="form-footer">
+            <span id="text-counter" class="muted">0 / 20000</span>
+            <button class="button primary" type="submit">Добавить документ</button>
+          </div>
+        </form>
+      </section>
+
+      <section id="tab-reviews" class="tab-panel" aria-labelledby="reviews-heading" hidden>
+        <h2 id="reviews-heading">Рецензии</h2>
+        <section class="needs-review-section" aria-labelledby="needs-review-heading">
+          <h3 id="needs-review-heading">Требует проверки (0)</h3>
+          <div id="needs-review-list"></div>
+          <p id="needs-review-empty" class="empty-state">Нет рецензий, требующих проверки</p>
+        </section>
+        <section class="all-reviews-section" aria-labelledby="all-reviews-heading">
+          <h3 id="all-reviews-heading">Все рецензии</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>ID</th><th>Документ</th><th>Дата</th><th>Статус</th><th>Действие</th></tr>
+              </thead>
+              <tbody id="reviews-body"></tbody>
+            </table>
+          </div>
+          <p id="reviews-empty" class="empty-state" hidden>Рецензий пока нет</p>
+        </section>
+      </section>
+
+      <section id="tab-review-detail" class="tab-panel" aria-labelledby="review-detail-heading" hidden>
+        <h2 id="review-detail-heading">Просмотр рецензии</h2>
+        <p id="review-hint" class="empty-state">Выберите рецензию во вкладке «Рецензии».</p>
+        <div id="review-content" hidden>
+          <div class="review-heading">
+            <div>
+              <h3 id="review-title"></h3>
+              <p class="muted">
+                Рецензия №<span id="review-id"></span>
+                <span aria-hidden="true"> · </span>
+                <span id="review-date"></span>
+              </p>
+            </div>
+            <p class="confidence">Уверенность: <span id="review-confidence"></span></p>
+          </div>
+          <div id="review-warning" class="warning-box" hidden></div>
+          <div class="review-actions">
+            <a id="download-json" class="button secondary" href="#">Скачать JSON</a>
+            <a id="download-csv" class="button secondary" href="#">Скачать CSV</a>
+          </div>
+          <section class="content-block">
+            <h3>Краткое содержание</h3>
+            <div id="review-summary"></div>
+          </section>
+          <section class="content-block">
+            <h3>Риски</h3>
+            <div id="review-risks"></div>
+          </section>
+          <section class="content-block">
+            <h3>Отсутствующие требования</h3>
+            <div id="review-missing"></div>
+          </section>
+          <section class="content-block">
+            <div class="section-heading">
+              <h3>Вопросы к заказчику</h3>
+              <button id="copy-questions" class="button secondary" type="button">Копировать</button>
+            </div>
+            <div id="review-questions"></div>
+          </section>
+          <section class="content-block">
+            <div class="section-heading">
+              <h3>Критерии приёмки</h3>
+              <button id="copy-criteria" class="button secondary" type="button">Копировать</button>
+            </div>
+            <div id="review-criteria"></div>
+          </section>
+          <details class="raw-details">
+            <summary>Исходный текст документа</summary>
+            <pre id="source-text"></pre>
+          </details>
+          <details class="raw-details">
+            <summary>Сырой JSON рецензии</summary>
+            <pre id="raw-review"></pre>
+          </details>
+        </div>
+      </section>
+
+      <section id="tab-audit" class="tab-panel" aria-labelledby="audit-heading" hidden>
+        <div class="section-heading">
+          <h2 id="audit-heading">Аудит</h2>
+          <label class="filter-label" for="audit-filter">Фильтр по статусу</label>
+          <select id="audit-filter">
+            <option value="all">все</option>
+            <option value="ok">ок</option>
+            <option value="needs_review">требует проверки</option>
+            <option value="error">ошибка</option>
+          </select>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>ID</th><th>Дата</th><th>Действие</th><th>Статус</th><th>Ошибка</th><th>Длительность, мс</th><th>Данные</th></tr>
+            </thead>
+            <tbody id="audit-body"></tbody>
+          </table>
+        </div>
+        <p id="audit-empty" class="empty-state" hidden>Записей аудита пока нет</p>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

@@ -2,9 +2,11 @@ import csv
 import io
 import json
 import time
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import Response
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from app.ai import AIRequestError, run_review, safe_error_message
@@ -446,3 +448,10 @@ def list_audit_runs(limit: int = Query(default=100, ge=1, le=500)):
         return [dict(row) for row in rows]
     finally:
         connection.close()
+
+
+app.mount(
+    "/",
+    StaticFiles(directory=Path(__file__).parent / "static", html=True),
+    name="static",
+)
