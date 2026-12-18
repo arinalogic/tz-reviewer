@@ -102,15 +102,19 @@ curl -o review.csv 'http://localhost:8000/reviews/1/export?format=csv'
 
 ### PowerShell
 
-Используйте именно `curl.exe`: в Windows PowerShell имя `curl` может быть псевдонимом другой команды.
+Windows PowerShell 5.1 теряет двойные кавычки внутри JSON, когда передаёт строку в `curl.exe`, и сервер отвечает ошибкой `422 json_invalid`. Поэтому JSON сначала записывается в файл (одинарные кавычки передают текст как есть), а `curl.exe` отправляет этот файл. Файлы `doc.json` и `ai.json` создаются в текущей папке, после проверки их можно удалить.
+
+Используйте именно `curl.exe`: в Windows PowerShell имя `curl` может быть псевдонимом другой команды. Примеры написаны на английском; для текста на русском удобнее Swagger UI (`/docs`) или веб-панель.
 
 ```powershell
-curl.exe -X POST "http://localhost:8000/documents" -H "Content-Type: application/json" --data-raw "{`"title`":`"Example service`",`"text`":`"Build a web service for tracking household tasks. Users can create a task with a title and due date, mark it complete, and view open tasks in a list. The service should preserve task data between visits and show a clear message when a task is saved.`"}"
+Set-Content -Path doc.json -Encoding ascii -Value '{"title":"Example service","text":"Build a web service for tracking household tasks. Users can create a task with a title and due date, mark it complete, and view open tasks in a list. The service should preserve task data between visits and show a clear message when a task is saved."}'
+curl.exe -X POST "http://localhost:8000/documents" -H "Content-Type: application/json" --data-binary "@doc.json"
 
 # Подставьте document_id из ответа предыдущего запроса.
 curl.exe -X POST "http://localhost:8000/documents/1/review"
 
-curl.exe -X POST "http://localhost:8000/ai/review" -H "Content-Type: application/json" --data-raw "{`"text`":`"Build a web service for tracking household tasks. Users can create a task with a title and due date, mark it complete, and view open tasks in a list. The service should preserve task data between visits and show a clear message when a task is saved.`"}"
+Set-Content -Path ai.json -Encoding ascii -Value '{"text":"Build a web service for tracking household tasks. Users can create a task with a title and due date, mark it complete, and view open tasks in a list. The service should preserve task data between visits and show a clear message when a task is saved."}'
+curl.exe -X POST "http://localhost:8000/ai/review" -H "Content-Type: application/json" --data-binary "@ai.json"
 
 # Подставьте review_id из ответа проверки документа.
 curl.exe -o review.csv "http://localhost:8000/reviews/1/export?format=csv"
@@ -132,6 +136,6 @@ curl.exe -o review.csv "http://localhost:8000/reviews/1/export?format=csv"
 
 В [`tests_data/README.md`](tests_data/README.md) приведены состав, ожидаемые результаты и сведения о прогонах набора `specs.jsonl`.
 
-Результат зависит от ответа модели: количество рисков, вопросов и критериев может отличаться между запусками на 1–2. В отчётах для противоречивого текста критерии приёмки могут повторять сами противоречия.
+Результат зависит от ответа модели: количество рисков, вопросов и критериев, а иногда и уровень confidence может отличаться между запусками на 1–2. В отчётах для противоречивого текста критерии приёмки могут повторять сами противоречия.
 
 Секреты храните только в локальном `.env`: этот файл исключён из Docker-контекста и не должен попадать в систему контроля версий. Не публикуйте его и не добавляйте реальные ключи в `.env.example`.
