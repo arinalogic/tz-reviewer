@@ -1,0 +1,21 @@
+# Локальные секреты
+.env
+
+# Локальная среда Python и кэш
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Git и локальная база данных
+.git/
+data/
+
+# Локальные снимки экрана
+screenshots/
+*screenshot*
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp
