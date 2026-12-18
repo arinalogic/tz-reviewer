@@ -1,7 +1,10 @@
+import csv
+import io
 import json
 import time
 
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import Response
 from pydantic import BaseModel
 
 from app.ai import AIRequestError, run_review, safe_error_message
@@ -314,6 +317,116 @@ def get_review(review_id: int):
         }
     finally:
         connection.close()
+
+
+def review_csv_text(review, needs_review, error):
+    # Формирует строки CSV для структурированного отчета или исходного текста.
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow(["section", "severity", "text"])
+
+    if isinstance(review, str):
+        writer.writerow(["raw", "", review])
+        return "\ufeff" + output.getvalue()
+
+    writer.writerow(["needs_review", "", str(needs_review).lower()])
+    writer.writerow(["review_reason", "", error or ""])
+    writer.writerow(["confidence", "", review.get("confidence", "")])
+    writer.writerow(["summary", "", review.get("summary", "")])
+
+    for risk in review.get("risks", []):
+        writer.writerow(["risk", risk.get("severity", ""), risk.get("description", "")])
+    for section, key in (
+        ("missing_requirement", "missing_requirements"),
+        ("question", "questions_to_client"),
+        ("acceptance_criterion", "acceptance_criteria"),
+    ):
+        for text in review.get(key, []):
+            writer.writerow([section, "", text])
+
+    return "\ufeff" + output.getvalue()
+
+
+@app.get("/reviews/{review_id}/export")
+def export_review(review_id: int, format: str = Query(default="json")):
+    # Выгружает сохраненную проверку и записывает результат в аудит.
+    started_at = time.perf_counter()
+    audit_input = f"review_id={review_id} format={format}"
+
+    if format not in ("json", "csv"):
+        write_audit(
+            action="export_review",
+            input=audit_input,
+            status="error",
+            error="INVALID_FORMAT",
+            duration_ms=int((time.perf_counter() - started_at) * 1000),
+        )
+        raise HTTPException(status_code=422, detail="INVALID_FORMAT")
+
+    connection = get_connection()
+    try:
+        row = connection.execute(
+            """
+            SELECT reviews.id, reviews.document_id,
+                   documents.title AS document_title, reviews.created_at,
+                   reviews.needs_review, reviews.error, reviews.review_json
+            FROM reviews
+            JOIN documents ON documents.id = reviews.document_id
+            WHERE reviews.id = ?
+            """,
+            (review_id,),
+        ).fetchone()
+    finally:
+        connection.close()
+
+    if row is None:
+        write_audit(
+            action="export_review",
+            input=audit_input,
+            status="error",
+            error="REVIEW_NOT_FOUND",
+            duration_ms=int((time.perf_counter() - started_at) * 1000),
+        )
+        raise HTTPException(status_code=404, detail="Review not found")
+
+    review_json = row["review_json"]
+    try:
+        review = json.loads(review_json)
+    except json.JSONDecodeError:
+        review = review_json
+
+    if format == "json":
+        export_data = {
+            "review_id": row["id"],
+            "document_id": row["document_id"],
+            "document_title": row["document_title"],
+            "created_at": row["created_at"],
+            "needs_review": bool(row["needs_review"]),
+            "error": row["error"],
+            "review": review,
+        }
+        content = json.dumps(export_data, indent=2, ensure_ascii=False).encode("utf-8")
+        media_type = "application/json; charset=utf-8"
+        filename = f"review-{review_id}.json"
+    else:
+        content = review_csv_text(
+            review, bool(row["needs_review"]), row["error"]
+        ).encode("utf-8")
+        media_type = "text/csv; charset=utf-8"
+        filename = f"review-{review_id}.csv"
+
+    write_audit(
+        action="export_review",
+        input=audit_input,
+        output=json.dumps({"filename": filename, "bytes": len(content)}),
+        status="ok",
+        duration_ms=int((time.perf_counter() - started_at) * 1000),
+    )
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @app.get("/audit_runs")
