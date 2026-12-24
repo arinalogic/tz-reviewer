@@ -33,7 +33,7 @@
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>ID</th><th>Название</th><th>Дата создания</th><th>Длина текста</th><th>Действие</th></tr>
+              <tr><th>№ документа</th><th>Название</th><th>Дата создания</th><th>Длина текста</th><th>Действие</th></tr>
             </thead>
             <tbody id="documents-body"></tbody>
           </table>
@@ -65,7 +65,7 @@
           <div class="table-wrap">
             <table>
               <thead>
-                <tr><th>ID</th><th>Документ</th><th>Дата</th><th>Статус</th><th>Действие</th></tr>
+                <tr><th>№ рецензии</th><th>№ документа</th><th>Документ</th><th>Дата</th><th>Статус</th><th>Действие</th></tr>
               </thead>
               <tbody id="reviews-body"></tbody>
             </table>
@@ -81,11 +81,7 @@
           <div class="review-heading">
             <div>
               <h3 id="review-title"></h3>
-              <p class="muted">
-                Рецензия №<span id="review-id"></span>
-                <span aria-hidden="true"> · </span>
-                <span id="review-date"></span>
-              </p>
+              <p id="review-date" class="muted"></p>
             </div>
             <p class="confidence">Уверенность: <span id="review-confidence"></span></p>
           </div>
@@ -145,7 +141,7 @@
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>№ записи</th><th>Дата</th><th>Действие</th><th>Статус</th><th>Ошибка</th><th>Длительность, мс</th><th>Данные</th></tr>
+              <tr><th>№ записи</th><th>Дата</th><th>Действие</th><th>Статус</th><th>Документ / рецензия</th><th>Ошибка</th><th>Длительность, мс</th><th>Данные</th></tr>
             </thead>
             <tbody id="audit-body"></tbody>
           </table>

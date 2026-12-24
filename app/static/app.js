@@ -241,7 +241,7 @@ async function loadReviews(options) {
   reviewsEmpty.hidden = true;
   const loadingRow = document.createElement("tr");
   const loadingCell = document.createElement("td");
-  loadingCell.colSpan = 5;
+  loadingCell.colSpan = 6;
   loadingCell.textContent = "Загрузка…";
   loadingRow.appendChild(loadingCell);
   reviewsBody.appendChild(loadingRow);
@@ -266,7 +266,9 @@ async function loadReviews(options) {
       item.className = "needs-review-item";
       const details = document.createElement("div");
       const title = document.createElement("strong");
-      title.textContent = "Рецензия №" + review.id + ": " + displayValue(review.document_title);
+      title.textContent = "Рецензия №" + displayValue(review.id) +
+        " · документ №" + displayValue(review.document_id) +
+        ": " + displayValue(review.document_title);
       const date = document.createElement("p");
       date.textContent = formatDate(review.created_at);
       const reason = document.createElement("p");
@@ -279,6 +281,7 @@ async function loadReviews(options) {
     reviews.forEach(function (review) {
       const row = document.createElement("tr");
       row.appendChild(makeCell(review.id));
+      row.appendChild(makeCell(review.document_id));
       row.appendChild(makeCell(review.document_title));
       row.appendChild(makeCell(formatDate(review.created_at)));
 
@@ -374,8 +377,10 @@ async function loadReviewDetail() {
   try {
     const review = await apiRequest("/reviews/" + encodeURIComponent(selectedReviewId));
     const raw = review.review_json;
-    document.getElementById("review-title").textContent = displayValue(review.document_title);
-    document.getElementById("review-id").textContent = displayValue(review.id);
+    document.getElementById("review-title").textContent =
+      "Рецензия №" + displayValue(review.id) +
+      " · документ №" + displayValue(review.document_id) +
+      ": " + displayValue(review.document_title);
     document.getElementById("review-date").textContent = formatDate(review.created_at);
     const warning = document.getElementById("review-warning");
     const objectReview = raw && typeof raw === "object" && !Array.isArray(raw);
@@ -451,6 +456,44 @@ function auditStatusLabel(status) {
   return labels[status] || displayValue(status);
 }
 
+function auditNumber(value) {
+  if (value === null || value === undefined || String(value).trim() === "") {
+    return null;
+  }
+  return String(value);
+}
+
+function auditDocumentOrReview(run) {
+  const input = typeof run.input === "string" ? run.input : "";
+  const documentMatch = input.match(/\bdocument_id=(\d+)\b/);
+  const reviewMatch = input.match(/\breview_id=(\d+)\b/);
+  let documentId = documentMatch ? documentMatch[1] : null;
+  let reviewId = reviewMatch ? reviewMatch[1] : null;
+  let output = run.output;
+
+  if (typeof output === "string" && output.trim()) {
+    try {
+      output = JSON.parse(output);
+    } catch (error) {
+      output = null;
+    }
+  }
+
+  if (output && typeof output === "object" && !Array.isArray(output)) {
+    documentId = auditNumber(output.document_id) || documentId;
+    reviewId = auditNumber(output.review_id) || reviewId;
+  }
+
+  const entities = [];
+  if (documentId !== null) {
+    entities.push("документ №" + documentId);
+  }
+  if (reviewId !== null) {
+    entities.push("рецензия №" + reviewId);
+  }
+  return entities.length > 0 ? entities.join(" · ") : "—";
+}
+
 function renderAudit() {
   const body = document.getElementById("audit-body");
   const empty = document.getElementById("audit-empty");
@@ -469,6 +512,7 @@ function renderAudit() {
     row.appendChild(makeCell(formatDate(run.created_at)));
     row.appendChild(makeCell(run.action));
     row.appendChild(makeCell(auditStatusLabel(run.status)));
+    row.appendChild(makeCell(auditDocumentOrReview(run)));
     row.appendChild(makeCell(run.error ? translateReason(run.error) : run.error));
     row.appendChild(makeCell(run.duration_ms));
 
@@ -497,7 +541,7 @@ async function loadAudit() {
   body.replaceChildren();
   const row = document.createElement("tr");
   const cell = document.createElement("td");
-  cell.colSpan = 7;
+  cell.colSpan = 8;
   cell.textContent = "Загрузка…";
   row.appendChild(cell);
   body.appendChild(row);
